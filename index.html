@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Head Dodge</title>
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #8ED8F8; }
+      body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      /* PC では 540×960 を中央に、スマホでは画面いっぱいに出す */
+      #stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+               width: 540px; height: 960px; max-width: 100vw; max-height: 100vh; overflow: hidden; }
+      #stage.mobile { left: 0; top: 0; transform: none; width: 100vw; height: 100%; max-width: none; max-height: none; }
+      #unity-canvas { width: 100%; height: 100%; display: block; background: #8ED8F8; touch-action: none; }
+      #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                 font: bold 20px sans-serif; color: #2B2440; }
+      #loading-bar { width: 60%; height: 12px; margin-top: 16px; border-radius: 6px; background: #ffffff88; overflow: hidden; }
+      #loading-fill { width: 0; height: 100%; background: #FF9F43; }
+      /* 広告枠：リザルト画面のときだけ下に出す（Unity側のボタンはこの高さより上に置いてある） */
+      #ad-slot { position: absolute; left: 0; right: 0; bottom: 0; height: 100px;
+                 padding-bottom: env(safe-area-inset-bottom); display: none;
+                 align-items: center; justify-content: center; }
+      #toast { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); padding: 10px 18px; border-radius: 20px;
+               background: #2B2440E0; color: #fff; font: bold 15px sans-serif; display: none; white-space: nowrap; }
+    </style>
+    <!-- LIFF SDK（edge/2 は v2 の最新版が配信される） -->
+    <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="unity-canvas" width="540" height="960" tabindex="-1"></canvas>
+      <div id="loading">LOADING...<div id="loading-bar"><div id="loading-fill"></div></div></div>
+      <div id="ad-slot"></div>
+      <div id="toast"></div>
+    </div>
+    <script>
+      // ゲームの音をほかのアプリの音（ラジオ・音楽）と重ねて鳴らし、止めないようにする（iOS 16.4以降のSafariなど）
+      if (navigator.audioSession) navigator.audioSession.type = "ambient";
+
+      // ================= ここを自分の値に書きかえる =================
+      // LINE Developers コンソールのミニアプリチャネルの「LIFF ID」。開発用・審査用・本番用の3つ。
+      // どれを使うかはページのURLで決める（上から順に調べ、最初に当てはまったもの）:
+      //   1. URL の ?env=dev / ?env=review / ?env=prod（各チャネルのエンドポイントURLの末尾に付けておく）
+      //   2. URL に LIFF ID そのものが入っている（例: https://example.com/2013161383-bqJAvAI5/）
+      //   3. hosts に書いたホスト名と一致する（例: "dev.example.com"。エンドポイントのホストを分けるとき）
+      //   どれにも当てはまらなければ本番用（prod）。
+      const LIFF_ENVS = {
+        dev:    { liffId: "2013161383-bqJAvAI5", hosts: [] },
+        review: { liffId: "2013161384-btW05ikC", hosts: [] },
+        prod:   { liffId: "2013161385-Dn6CtdS1", hosts: [] },
+      };
+      // 広告の審査に通ってタグを貼ったら true にする
+      const AD_ENABLED = false;
+      // 広告タグを貼る場所。slot は広告を入れる <div>。初めてリザルト画面が出たときに1回だけ呼ばれる。
+      // （LINEヤフー広告のネットワークパートナーツールで発行されたタグの手順に合わせて書く）
+      function loadAd(slot) {
+        // 例: slot の中に広告を表示するコードをここに書く
+      }
+      // =============================================================
+
+      const GAME_NAME = "Head Dodge";
+      const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+      const stage = document.getElementById("stage");
+      if (isMobile) stage.classList.add("mobile");
+
+      function pickLiffEnv() {
+        const url = new URL(location.href);
+        // LIFF はエンドポイントURLの後ろの部分を liff.state に入れて渡すことがあるので、そこも見る
+        const state = url.searchParams.get("liff.state") || "";
+        const stateParams = new URLSearchParams(state.includes("?") ? state.slice(state.indexOf("?")) : "");
+        const env = url.searchParams.get("env") || stateParams.get("env");
+        if (env && LIFF_ENVS[env]) return env;
+        const href = decodeURIComponent(location.href);
+        for (const name in LIFF_ENVS) if (href.includes(LIFF_ENVS[name].liffId)) return name;
+        for (const name in LIFF_ENVS) if (LIFF_ENVS[name].hosts.includes(location.hostname)) return name;
+        return "prod";
+      }
+      const LIFF_ENV = pickLiffEnv();
+      const LIFF_ID = LIFF_ENVS[LIFF_ENV].liffId;
+      console.log("LIFF env:", LIFF_ENV, LIFF_ID);
+
+      let liffReady = false;
+      const liffInit = (window.liff && LIFF_ID)
+        ? liff.init({ liffId: LIFF_ID }).then(() => { liffReady = true; })
+            .catch((e) => console.warn("LIFF init failed", e))
+        : Promise.resolve();
+
+      function appUrl() {
+        return LIFF_ID ? "https://miniapp.line.me/" + LIFF_ID : location.href.split("#")[0];
+      }
+
+      function toast(msg) {
+        const t = document.getElementById("toast");
+        t.textContent = msg;
+        t.style.display = "block";
+        clearTimeout(toast.timer);
+        toast.timer = setTimeout(() => { t.style.display = "none"; }, 2000);
+      }
+
+      function scoreMessage(score) {
+        const url = appUrl();
+        return {
+          type: "flex",
+          altText: GAME_NAME + " で " + score + " 点！",
+          contents: {
+            type: "bubble",
+            size: "kilo",
+            body: {
+              type: "box", layout: "vertical", backgroundColor: "#8ED8F8", paddingAll: "20px",
+              contents: [
+                { type: "text", text: GAME_NAME, weight: "bold", size: "lg", color: "#2B2440", align: "center" },
+                { type: "text", text: "SCORE", size: "sm", color: "#2B2440", align: "center", margin: "lg" },
+                { type: "text", text: String(score), weight: "bold", size: "5xl", color: "#FF3B5C", align: "center" },
+                { type: "text", text: "この記録、超えられる？", size: "sm", color: "#2B2440", align: "center", margin: "md", wrap: true }
+              ]
+            },
+            footer: {
+              type: "box", layout: "vertical",
+              contents: [
+                { type: "button", style: "primary", color: "#4A7DFF",
+                  action: { type: "uri", label: "あそぶ", uri: url } }
+              ]
+            }
+          }
+        };
+      }
+
+      // Unity（LineBridge.jslib）から呼ばれる窓口
+      window.LineMini = {
+        share: async function (score) {
+          await liffInit;
+          // LINE の中：シェアターゲットピッカーで友だち・グループに送る
+          if (liffReady && liff.isLoggedIn() && liff.isApiAvailable("shareTargetPicker")) {
+            try {
+              const res = await liff.shareTargetPicker([scoreMessage(score)]);
+              if (res) toast("送信しました");
+              return;
+            } catch (e) {
+              console.warn("shareTargetPicker failed", e);
+            }
+          }
+          // LINE の外（テスト用のブラウザなど）：OSの共有シート、なければリンクをコピー
+          const text = GAME_NAME + " で " + score + " 点！この記録、超えられる？";
+          if (navigator.share) {
+            try { await navigator.share({ title: GAME_NAME, text: text, url: appUrl() }); } catch (e) { }
+            return;
+          }
+          try {
+            await navigator.clipboard.writeText(text + " " + appUrl());
+            toast("リンクをコピーしました");
+          } catch (e) {
+            toast("シェアできませんでした");
+          }
+        },
+
+        setAdVisible: function (visible) {
+          if (!AD_ENABLED) return;
+          const slot = document.getElementById("ad-slot");
+          slot.style.display = visible ? "flex" : "none";
+          if (visible && !slot.dataset.loaded) {
+            slot.dataset.loaded = "1";
+            try { loadAd(slot); } catch (e) { console.warn("ad failed", e); }
+          }
+        }
+      };
+
+      const buildUrl = "Build";
+      const config = {
+        arguments: [],
+        dataUrl: buildUrl + "/WebGL.data.unityweb",
+        frameworkUrl: buildUrl + "/WebGL.framework.js.unityweb",
+        codeUrl: buildUrl + "/WebGL.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "DefaultCompany",
+        productName: "Head Dodge",
+        productVersion: "0.1.0",
+      };
+
+      const script = document.createElement("script");
+      script.src = buildUrl + "/WebGL.loader.js";
+      script.onload = () => {
+        createUnityInstance(document.getElementById("unity-canvas"), config, (p) => {
+          document.getElementById("loading-fill").style.width = (100 * p) + "%";
+        }).then(() => {
+          document.getElementById("loading").style.display = "none";
+        }).catch((message) => {
+          alert(message);
+        });
+      };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>
