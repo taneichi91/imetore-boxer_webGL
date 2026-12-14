@@ -37,6 +37,28 @@
       // ゲームの音をほかのアプリの音（ラジオ・音楽）と重ねて鳴らし、止めないようにする（iOS 16.4以降のSafariなど）
       if (navigator.audioSession) navigator.audioSession.type = "ambient";
 
+      // 音の読み込み（decodeAudioData）の失敗はポップアップにせずコンソールに出すだけにする。
+      // Unity は失敗時のコールバックしか見ないので、新しいブラウザが返す Promise の失敗が
+      // 「未処理のエラー」として Unity のローダーに拾われ、alert になってしまうのを防ぐ。
+      (function () {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        const proto = Ctx && Ctx.prototype;
+        if (!proto || !proto.decodeAudioData) return;
+        const orig = proto.decodeAudioData;
+        proto.decodeAudioData = function (data, onSuccess, onError) {
+          const fail = (e) => {
+            console.warn("Audio decode failed (ignored):", e);
+            if (onError) try { onError(e); } catch (err) { console.warn(err); }
+          };
+          const p = orig.call(this, data, onSuccess, fail);
+          if (p && typeof p.catch === "function") p.catch(() => { });
+          return p;
+        };
+      })();
+      function isAudioDecodeError(message) {
+        return /EncodingError|Decoding failed|decodeAudioData|Unable to decode audio/i.test(message || "");
+      }
+
       // ================= ここを自分の値に書きかえる =================
       // LINE Developers コンソールのミニアプリチャネルの「LIFF ID」。開発用・審査用・本番用の3つ。
       // どれを使うかはページのURLで決める（上から順に調べ、最初に当てはまったもの）:
@@ -174,6 +196,12 @@
         companyName: "DefaultCompany",
         productName: "Head Dodge",
         productVersion: "0.1.0",
+        // true を返すとローダーは alert を出さない。音の読み込みの失敗はログだけにする
+        errorHandler: (message) => {
+          if (!isAudioDecodeError(message)) return false;
+          console.warn("Audio load error (ignored):", message);
+          return true;
+        },
       };
 
       const script = document.createElement("script");
