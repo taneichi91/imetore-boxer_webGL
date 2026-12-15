@@ -78,6 +78,8 @@
       function loadAd(slot) {
         // 例: slot の中に広告を表示するコードをここに書く
       }
+      // シェアのカードの上に出す画像（HTTPS で公開された JPEG/PNG。横長 20:13 に切って表示する）
+      const SHARE_IMAGE = "https://taneichi91.github.io/imetore-boxer_webGL/share.png";
       // =============================================================
 
       const GAME_NAME = "Head Dodge";
@@ -119,28 +121,60 @@
         toast.timer = setTimeout(() => { t.style.display = "none"; }, 2000);
       }
 
-      function scoreMessage(score) {
+      // シェアの文面。送る人の言語（LINE の中は LINE の言語設定、外はブラウザの言語）が日本語なら ja、それ以外は en
+      const SHARE_TEXT = {
+        ja: {
+          alt: (score) => GAME_NAME + " で " + score + " 点！",
+          challenge: "この記録超えられる？",
+          play: "あそぶ",
+          sent: "送信しました",
+          copied: "リンクをコピーしました",
+          failed: "シェアできませんでした",
+        },
+        en: {
+          alt: (score) => "I scored " + score + " in " + GAME_NAME + "!",
+          challenge: "Can you beat this?",
+          play: "PLAY",
+          sent: "Sent!",
+          copied: "Link copied",
+          failed: "Couldn't share",
+        },
+      };
+      function shareText() {
+        let lang = "";
+        try {
+          if (liffReady) lang = liff.getAppLanguage ? liff.getAppLanguage() : liff.getLanguage();
+        } catch (e) { }
+        lang = lang || navigator.language || "";
+        return lang.toLowerCase().startsWith("ja") ? SHARE_TEXT.ja : SHARE_TEXT.en;
+      }
+
+      function scoreMessage(score, t) {
         const url = appUrl();
         return {
           type: "flex",
-          altText: GAME_NAME + " で " + score + " 点！",
+          altText: t.alt(score),
           contents: {
             type: "bubble",
             size: "kilo",
+            hero: {
+              type: "image", url: SHARE_IMAGE, size: "full", aspectRatio: "20:13", aspectMode: "cover",
+              action: { type: "uri", uri: url }
+            },
             body: {
               type: "box", layout: "vertical", backgroundColor: "#8ED8F8", paddingAll: "20px",
               contents: [
                 { type: "text", text: GAME_NAME, weight: "bold", size: "lg", color: "#2B2440", align: "center" },
                 { type: "text", text: "SCORE", size: "sm", color: "#2B2440", align: "center", margin: "lg" },
                 { type: "text", text: String(score), weight: "bold", size: "5xl", color: "#FF3B5C", align: "center" },
-                { type: "text", text: "この記録、超えられる？", size: "sm", color: "#2B2440", align: "center", margin: "md", wrap: true }
+                { type: "text", text: t.challenge, size: "sm", color: "#2B2440", align: "center", margin: "md", wrap: true }
               ]
             },
             footer: {
               type: "box", layout: "vertical",
               contents: [
                 { type: "button", style: "primary", color: "#4A7DFF",
-                  action: { type: "uri", label: "あそぶ", uri: url } }
+                  action: { type: "uri", label: t.play, uri: url } }
               ]
             }
           }
@@ -151,27 +185,28 @@
       window.LineMini = {
         share: async function (score) {
           await liffInit;
+          const t = shareText();
           // LINE の中：シェアターゲットピッカーで友だち・グループに送る
           if (liffReady && liff.isLoggedIn() && liff.isApiAvailable("shareTargetPicker")) {
             try {
-              const res = await liff.shareTargetPicker([scoreMessage(score)]);
-              if (res) toast("送信しました");
+              const res = await liff.shareTargetPicker([scoreMessage(score, t)]);
+              if (res) toast(t.sent);
               return;
             } catch (e) {
               console.warn("shareTargetPicker failed", e);
             }
           }
           // LINE の外（テスト用のブラウザなど）：OSの共有シート、なければリンクをコピー
-          const text = GAME_NAME + " で " + score + " 点！この記録、超えられる？";
+          const text = t.alt(score) + " " + t.challenge;
           if (navigator.share) {
             try { await navigator.share({ title: GAME_NAME, text: text, url: appUrl() }); } catch (e) { }
             return;
           }
           try {
             await navigator.clipboard.writeText(text + " " + appUrl());
-            toast("リンクをコピーしました");
+            toast(t.copied);
           } catch (e) {
-            toast("シェアできませんでした");
+            toast(t.failed);
           }
         },
 
