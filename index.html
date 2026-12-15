@@ -82,7 +82,6 @@
       const SHARE_IMAGE = "https://taneichi91.github.io/imetore-boxer_webGL/share.png";
       // =============================================================
 
-      const GAME_NAME = "Head Dodge";
       const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
       const stage = document.getElementById("stage");
       if (isMobile) stage.classList.add("mobile");
@@ -124,7 +123,8 @@
       // シェアの文面。送る人の言語（LINE の中は LINE の言語設定、外はブラウザの言語）が日本語なら ja、それ以外は en
       const SHARE_TEXT = {
         ja: {
-          alt: (score) => GAME_NAME + " で " + score + " 点！",
+          name: "イメトレボクサー",
+          alt: (score) => "イメトレボクサー で " + score + " 点！",
           challenge: "この記録超えられる？",
           play: "あそぶ",
           sent: "送信しました",
@@ -132,7 +132,8 @@
           failed: "シェアできませんでした",
         },
         en: {
-          alt: (score) => "I scored " + score + " in " + GAME_NAME + "!",
+          name: "Image Training Boxer",
+          alt: (score) => "I scored " + score + " in Image Training Boxer!",
           challenge: "Can you beat this?",
           play: "PLAY",
           sent: "Sent!",
@@ -149,6 +150,10 @@
         return lang.toLowerCase().startsWith("ja") ? SHARE_TEXT.ja : SHARE_TEXT.en;
       }
 
+      // タブ・履歴に出るページの名前も言語に合わせる（LIFF の初期化後は LINE の言語で付け直す）
+      document.title = shareText().name;
+      liffInit.then(() => { document.title = shareText().name; });
+
       function scoreMessage(score, t) {
         const url = appUrl();
         return {
@@ -164,7 +169,7 @@
             body: {
               type: "box", layout: "vertical", backgroundColor: "#8ED8F8", paddingAll: "20px",
               contents: [
-                { type: "text", text: GAME_NAME, weight: "bold", size: "lg", color: "#2B2440", align: "center" },
+                { type: "text", text: t.name, weight: "bold", size: "lg", color: "#2B2440", align: "center" },
                 { type: "text", text: "SCORE", size: "sm", color: "#2B2440", align: "center", margin: "lg" },
                 { type: "text", text: String(score), weight: "bold", size: "5xl", color: "#FF3B5C", align: "center" },
                 { type: "text", text: t.challenge, size: "sm", color: "#2B2440", align: "center", margin: "md", wrap: true }
@@ -199,7 +204,7 @@
           // LINE の外（テスト用のブラウザなど）：OSの共有シート、なければリンクをコピー
           const text = t.alt(score) + " " + t.challenge;
           if (navigator.share) {
-            try { await navigator.share({ title: GAME_NAME, text: text, url: appUrl() }); } catch (e) { }
+            try { await navigator.share({ title: t.name, text: text, url: appUrl() }); } catch (e) { }
             return;
           }
           try {
